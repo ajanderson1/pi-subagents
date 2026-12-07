@@ -28,6 +28,7 @@ export const KNOWN_FIELDS = new Set([
 	"acceptanceRole",
 	"skill",
 	"skills",
+	"cwd",
 	"skillPath",
 	"extensions",
 	"subagentOnlyExtensions",
@@ -121,6 +122,7 @@ export function serializeAgent(config: AgentConfig, options: SerializeAgentOptio
 
 	const skillsValue = joinComma(config.skills);
 	if (skillsValue || preserve("skill", "skills")) lines.push(`skills: ${skillsValue ?? ""}`);
+	if (config.cwd) lines.push(`cwd: ${JSON.stringify(config.cwd)}`);
 	const skillPathValue = joinComma(config.skillPath);
 	if (skillPathValue || preserve("skillPath")) lines.push(`skillPath: ${skillPathValue ?? ""}`);
 

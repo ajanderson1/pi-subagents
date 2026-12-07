@@ -143,6 +143,7 @@ export interface AgentModelSourceInfo {
 
 export interface AgentConfig {
 	name: string;
+	cwd?: string;
 	runner?: AgentRunnerConfig;
 	localName?: string;
 	packageName?: string;
@@ -2356,6 +2357,8 @@ function loadAgentsFromDefinitionFiles(files: AgentDefinitionFile[], source: Age
 			? parsedMaxSubagentDepth
 			: undefined;
 		const memory = parseMemoryFrontmatter(frontmatter.memory);
+		const cwd = frontmatter.cwd === undefined ? undefined : expandHomePath(frontmatter.cwd);
+		if (cwd !== undefined && !path.isAbsolute(cwd)) throw new Error("Agent cwd must be absolute or start with ~/.");
 		const machine = validateOptionalMachine(frontmatter.machine, `Agent '${runtimeName}' frontmatter 'machine'`);
 		const launcher = frontmatter.launcher;
 		if (launcher !== undefined && !RUNNER_LAUNCHER_NAME_PATTERN.test(launcher)) {
@@ -2394,6 +2397,7 @@ function loadAgentsFromDefinitionFiles(files: AgentDefinitionFile[], source: Age
 			...(defaultAcceptance !== undefined ? { defaultAcceptance } : {}),
 			...(acceptanceRole !== undefined ? { acceptanceRole } : {}),
 			systemPrompt: body,
+			...(cwd !== undefined ? { cwd } : {}),
 			source,
 			filePath,
 			...(discoveryPriority !== undefined ? { discoveryPriority } : {}),

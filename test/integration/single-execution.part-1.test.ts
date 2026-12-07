@@ -100,6 +100,31 @@ function writeRetainedEchoRun(runId: string, options: { outputPath: string; stat
 describe("single sync execution", { skip: !available ? "pi packages not available" : undefined }, () => {
 	installSingleExecutionHooks();
 
+	it("runs pinned agents at home regardless of caller cwd", async () => {
+		const home = path.join(tempDir, "home");
+		const other = path.join(tempDir, "other");
+		fs.mkdirSync(home);
+		fs.mkdirSync(other);
+		const executor = makeExecutor([{ ...makeAgent("pinned"), cwd: home }]);
+		for (const cwd of [undefined, tempDir, home, other, path.join(tempDir, "missing")]) {
+			const result = await executor.execute("pinned-cwd", {
+				agent: "pinned", task: "Check placement", async: false, ...(cwd ? { cwd } : {}),
+			}, undefined, undefined, makeMinimalCtx(tempDir));
+			assert.equal(result.isError, undefined, JSON.stringify(result.content));
+			assert.equal(fs.realpathSync(readCall().cwd!), fs.realpathSync(home));
+		}
+	});
+
+	it("retains caller cwd for agents without a pinned home", async () => {
+		const cwd = path.join(tempDir, "other");
+		fs.mkdirSync(cwd);
+		const result = await makeExecutor([makeAgent("unpinned")]).execute("unpinned-cwd", {
+			agent: "unpinned", task: "Check placement", cwd, async: false,
+		}, undefined, undefined, makeMinimalCtx(tempDir));
+		assert.equal(result.isError, undefined, JSON.stringify(result.content));
+		assert.equal(fs.realpathSync(readCall().cwd!), fs.realpathSync(cwd));
+	});
+
 	it("streams bounded concurrent synchronous workflow activity with chatProgress off", async () => {
 		for (const [task, tool] of [["Child A", "read"], ["Child B", "bash"]]) {
 			mockPi.onCall({ matchArgIncludes: task, steps: [

@@ -102,6 +102,17 @@ afterEach(() => {
 	}
 });
 
+describe("agent cwd frontmatter", () => {
+	it("loads the pinned directory and round-trips it", () => withTempHome(() => {
+		const project = fs.mkdtempSync(path.join(os.tmpdir(), "pi-agent-home-"));
+		tempDirs.push(project);
+		writeAgent(path.join(project, ".pi", "agents", "resident.md"), `---\nname: resident\ndescription: test\ncwd: ${project}\n---\nBody`);
+		const agent = discoverAgents(project, "project").agents.find(a => a.name === "resident")!;
+		assert.equal(agent.cwd, project);
+		assert.equal(parseFrontmatter(serializeAgent(agent)).frontmatter.cwd, project);
+	}));
+});
+
 describe("agent outputSchema frontmatter", () => {
 	it("parses and serializes an inline object schema", () => withTempHome(() => {
 		const project = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-output-schema-"));

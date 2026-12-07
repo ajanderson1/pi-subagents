@@ -2101,7 +2101,14 @@ async function resumeAsyncRun(input: {
 	input.deps.state.currentSessionId = resolveCurrentSessionId(input.ctx.sessionManager);
 	const effectiveCwd = target.cwd ?? input.requestCwd;
 	const scope: AgentScope = resolveExecutionAgentScope(input.params.agentScope);
-	const discovered = input.deps.discoverAgents(effectiveCwd, scope, input.parentModel?.provider);
+	// A project-scoped pinned role is installed at the caller, not at the execution home.
+	const origin = input.ctx.cwd !== effectiveCwd
+		? input.deps.discoverAgents(input.ctx.cwd, scope, input.parentModel?.provider) : undefined;
+	const pinned = origin?.agents.find(agent => agent.name === target.agent && agent.cwd !== undefined);
+	if (pinned?.cwd && (!fs.existsSync(pinned.cwd) || fs.realpathSync(pinned.cwd) !== effectiveCwd)) {
+		return buildRequestedModeError(input.params, "Pinned home changed or disappeared; refusing resume.");
+	}
+	const discovered = pinned && origin ? origin : input.deps.discoverAgents(effectiveCwd, scope, input.parentModel?.provider);
 	const discoveredAgents = discovered.agents;
 	const unknownAgentDiagnosticContext = diagnosticContextFromDiscovery(discovered, effectiveCwd, scope);
 	const modelScope = discovered.modelScope;
@@ -7823,9 +7830,25 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 		if (usageBudget.error) return buildRequestedModeError(effectiveParams, usageBudget.error);
 
 		const scope: AgentScope = resolveExecutionAgentScope(effectiveParams.agentScope);
-		const effectiveCwd = effectiveParams.cwd ?? ctx.cwd;
+		let effectiveCwd = effectiveParams.cwd ?? ctx.cwd;
 		const parentSessionFile = ctx.sessionManager.getSessionFile() ?? null;
-		const discovered = deps.discoverAgents(effectiveCwd, scope, requestParentModel?.provider);
+		// Resolve the role at the call site, before moving execution to its home.
+		const callerRole = effectiveParams.agent && !effectiveParams.tasks && !effectiveParams.chain
+			? resolveAgentName(effectiveParams.agent, deps.discoverAgents(ctx.cwd, scope, requestParentModel?.provider).agents).agent
+			: undefined;
+		const discovered = deps.discoverAgents(callerRole?.cwd ? ctx.cwd : effectiveCwd, scope, requestParentModel?.provider);
+		const selectedRole = callerRole?.cwd ? callerRole : (effectiveParams.agent ? resolveAgentName(effectiveParams.agent, discovered.agents).agent : undefined);
+		if (selectedRole?.cwd) {
+			if (selectedRole.machine || selectedRole.runner || effectiveParams.machine || effectiveParams.worktree || deps.config.worktree)
+				return buildRequestedModeError(effectiveParams, "Pinned cwd trial supports direct local native runs without worktrees only.");
+			try {
+				const home = fs.realpathSync(selectedRole.cwd);
+				if (!fs.statSync(home).isDirectory()) throw new Error("not a directory");
+				// A pinned role always runs in its own home, not the caller's cwd.
+				effectiveCwd = home;
+				effectiveParams = { ...effectiveParams, cwd: home };
+			} catch (e) { return buildRequestedModeError(effectiveParams, `Invalid pinned cwd for ${selectedRole.name}: ${String(e)}`); }
+		}
 		const discoveredAgents = discovered.agents;
 		const unknownAgentDiagnosticContext = diagnosticContextFromDiscovery(discovered, effectiveCwd, scope);
 		const canonicalParams = canonicalizeExecutionParams(effectiveParams, discoveredAgents, discovered.agentDiagnostics, unknownAgentDiagnosticContext);
